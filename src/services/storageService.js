@@ -2,7 +2,7 @@ import { doc, getDoc, setDoc, onSnapshot } from 'firebase/firestore';
 import { db } from './firebase';
 import { createSeedData } from '../data/seedData';
 
-const STORAGE_KEYS = {
+const KEYS = {
   BOOKS: 'biblioflow_v3_books',
   COPIES: 'biblioflow_v3_copies',
   USERS: 'biblioflow_v3_users',
@@ -10,121 +10,128 @@ const STORAGE_KEYS = {
   SESSION: 'biblioflow_v3_session',
 };
 
-const COLLECTION_NAME = 'biblioflow';
+const COL = 'biblioflow';
+const mem = {};
 
-const memoryFallback = {};
-
-const safeStorage = {
-  get(key) {
-    try {
-      const raw = window.localStorage.getItem(key);
-      return raw ? JSON.parse(raw) : null;
-    } catch {
-      return memoryFallback[key] || null;
-    }
+const safe = {
+  get(k) {
+    try { const r = window.localStorage.getItem(k); return r ? JSON.parse(r) : null; }
+    catch { return mem[k] || null; }
   },
-  set(key, value) {
-    memoryFallback[key] = value;
-    try {
-      window.localStorage.setItem(key, JSON.stringify(value));
-    } catch {
-      // fallback em memória já atualizado
-    }
+  set(k, v) {
+    mem[k] = v;
+    try { window.localStorage.setItem(k, JSON.stringify(v)); } catch {}
   },
-  remove(key) {
-    delete memoryFallback[key];
-    try {
-      window.localStorage.removeItem(key);
-    } catch {
-      // ignora erro de sandbox
-    }
+  remove(k) {
+    delete mem[k];
+    try { window.localStorage.removeItem(k); } catch {}
   },
 };
 
-const sanitizeForFirestore = (items) => JSON.parse(JSON.stringify(items || []));
+const clean = (arr) => JSON.parse(JSON.stringify(arr || []));
 
-const normalizeUsers = (users) =>
-  (users || []).map((u) => ({
+const normUsers = (list) =>
+  (list || []).map((u) => ({
     ...u,
-    username:
-      u.username ||
-      (u.email
-        ? u.email.split('@')[0].toLowerCase()
-        : (u.name || 'usuario').toLowerCase().replace(/\s+/g, '')),
+    username: u.username || (u.email ? u.email.split('@')[0].toLowerCase() : (u.name || 'usuario').toLowerCase().replace(/\s+/g, '')),
   }));
 
-const normalizeCopies = (copies) =>
-  (copies || []).map((c) => ({
+const normCopies = (list) =>
+  (list || []).map((c) => ({
     ...c,
     code: String(c.code || '').replace(/\D/g, '') || String(c.code || ''),
     copyNumber: c.copyNumber ?? '',
     volume: c.volume ?? '',
   }));
 
-const writeCloudDoc = async (docName, items) => {
+const writeCloud = async (name, items) => {
   try {
-    await setDoc(doc(db, COLLECTION_NAME, docName), {
-      items: sanitizeForFirestore(items),
-      updatedAt: new Date().toISOString(),
-    });
+    await setDoc(doc(db, COL, name), { items: clean(items), updatedAt: new Date().toISOString() });
   } catch (err) {
-    console.error(`Erro ao salvar ${docName} no Firebase:`, err);
+    console.error(`Erro ao salvar ${name}:`, err);
   }
 };
 
 export const storageService = {
   init() {
-    const existingBooks = safeStorage.get(STORAGE_KEYS.BOOKS);
+    const existingBooks = safe.get(KEYS.BOOKS);
     if (!existingBooks) {
       const seed = createSeedData();
-      safeStorage.set(STORAGE_KEYS.USERS, seed.users);
-      safeStorage.set(STORAGE_KEYS.BOOKS, seed.books);
-      safeStorage.set(STORAGE_KEYS.COPIES, seed.copies);
-      safeStorage.set(STORAGE_KEYS.LOANS, seed.loans);
+      safe.set(KEYS.USERS, seed.users);
+      safe.set(KEYS.BOOKS, seed.books);
+      safe.set(KEYS.COPIES, seed.copies);
+      safe.set(KEYS.LOANS, seed.loans);
       return seed;
     }
-    const loadedUsers = normalizeUsers(safeStorage.get(STORAGE_KEYS.USERS) || []);
-    safeStorage.set(STORAGE_KEYS.USERS, loadedUsers);
-
-    const loadedCopies = normalizeCopies(safeStorage.get(STORAGE_KEYS.COPIES) || []);
-    safeStorage.set(STORAGE_KEYS.COPIES, loadedCopies);
-
-    return {
-      users: loadedUsers,
-      books: existingBooks,
-      copies: loadedCopies,
-      loans: safeStorage.get(STORAGE_KEYS.LOANS) || [],
-    };
+    const users = normUsers(safe.get(KEYS.USERS) || []);
+    const copies = normCopies(safe.get(KEYS.COPIES) || []);
+    safe.set(KEYS.USERS, users);
+    safe.set(KEYS.COPIES, copies);
+    return { users, books: existingBooks, copies, loans: safe.get(KEYS.LOANS) || [] };
   },
 
   subscribeAll(onUpdate, onStatus) {
     let active = true;
     const unsubs = [];
-
-    const setup = async () => {
+    (async () => {
       try {
         if (onStatus) onStatus('connecting');
-
-        const usersRef = doc(db, COLLECTION_NAME, 'users');
-        const usersSnap = await getDoc(usersRef);
-
+        const snap = await getDoc(doc(db, COL, 'users'));
         if (!active) return;
-
-        // Na primeira execução com banco vazio na nuvem, grava os dados iniciais
-        if (!usersSnap.exists()) {
+        if (!snap.exists()) {
           const seed = createSeedData();
           await Promise.all([
-            writeCloudDoc('users', seed.users),
-            writeCloudDoc('books', seed.books),
-            writeCloudDoc('copies', seed.copies),
-            writeCloudDoc('loans', seed.loans),
+            writeCloud('users', seed.users),
+            writeCloud('books', seed.books),
+            writeCloud('copies', seed.copies),
+            writeCloud('loans', seed.loans),
           ]);
         }
-
         if (!active) return;
+        const map = [
+          ['books', KEYS.BOOKS, (v) => v || []],
+          ['copies', KEYS.COPIES, normCopies],
+          ['users', KEYS.USERS, normUsers],
+          ['loans', KEYS.LOANS, (v) => v || []],
+        ];
+        map.forEach(([name, key, norm]) => {
+          const u = onSnapshot(
+            doc(db, COL, name),
+            (s) => {
+              if (!active || !s.exists()) return;
+              const items = norm(s.data().items);
+              safe.set(key, items);
+              onUpdate({ [name]: items });
+              if (onStatus) onStatus('online');
+            },
+            () => { if (onStatus) onStatus('error'); }
+          );
+          unsubs.push(u);
+        });
+      } catch {
+        if (onStatus) onStatus('error');
+      }
+    })();
+    return () => { active = false; unsubs.forEach((u) => u()); };
+  },
 
-        const docMap = [
-          { name: 'books', key: STORAGE_KEYS.BOOKS, normalize: (v) => v || [] },
-          { name: 'copies', key: STORAGE_KEYS.COPIES, normalize: normalizeCopies },
-          { name: 'users', key: STORAGE_KEYS.USERS, normalize: normalizeUsers },
-          { name: 'loans', key: STORAGE_KEYS.LOANS, normalize: (v) => v ||
+  resetAll() {
+    const seed = createSeedData();
+    safe.set(KEYS.USERS, seed.users);
+    safe.set(KEYS.BOOKS, seed.books);
+    safe.set(KEYS.COPIES, seed.copies);
+    safe.set(KEYS.LOANS, seed.loans);
+    writeCloud('users', seed.users);
+    writeCloud('books', seed.books);
+    writeCloud('copies', seed.copies);
+    writeCloud('loans', seed.loans);
+    return seed;
+  },
+
+  saveBooks(books) { safe.set(KEYS.BOOKS, books); writeCloud('books', books); },
+  saveCopies(copies) { safe.set(KEYS.COPIES, copies); writeCloud('copies', copies); },
+  saveUsers(users) { safe.set(KEYS.USERS, users); writeCloud('users', users); },
+  saveLoans(loans) { safe.set(KEYS.LOANS, loans); writeCloud('loans', loans); },
+  getSession() { return safe.get(KEYS.SESSION); },
+  setSession(id) { if (id) safe.set(KEYS.SESSION, id); else safe.remove(KEYS.SESSION); },
+};
