@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useCallback } from 'react';
+import React, { useState, useMemo, useCallback, useEffect } from 'react';
 import {
   BookOpen, LayoutDashboard, Library, ArrowLeftRight, Users,
   LogOut, Menu, X, ChevronLeft, ChevronRight, RefreshCw,
@@ -27,6 +27,20 @@ export default function App() {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [toasts, setToasts] = useState([]);
+  const [syncStatus, setSyncStatus] = useState('connecting');
+
+  // Sincronização em tempo real com Firebase Firestore
+  useEffect(() => {
+    const unsubscribe = storageService.subscribeAll(
+      (partial) => {
+        setData((prev) => ({ ...prev, ...partial }));
+      },
+      (status) => {
+        setSyncStatus(status);
+      }
+    );
+    return () => unsubscribe();
+  }, []);
 
   // Modais
   const [bookModal, setBookModal] = useState({ open: false, book: null });
@@ -462,6 +476,24 @@ export default function App() {
 
         {/* Rodapé do Sidebar */}
         <div className="p-3 border-t border-[#E2E8F0] space-y-2">
+          {!sidebarCollapsed && (
+            <div className="flex items-center gap-2 px-3 py-1.5 text-[11px] font-semibold text-slate-500">
+              <span
+                className={`w-2 h-2 rounded-full ${
+                  syncStatus === 'online'
+                    ? 'bg-emerald-500'
+                    : syncStatus === 'error'
+                    ? 'bg-rose-500'
+                    : 'bg-amber-400 animate-pulse'
+                }`}
+              />
+              {syncStatus === 'online'
+                ? 'Nuvem conectada'
+                : syncStatus === 'error'
+                ? 'Modo offline (cache local)'
+                : 'Conectando à nuvem...'}
+            </div>
+          )}
           {!sidebarCollapsed && (
             <button
               onClick={handleResetDemo}
