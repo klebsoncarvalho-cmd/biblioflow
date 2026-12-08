@@ -1,41 +1,25 @@
 import React, { useState } from 'react';
-import { Library, BookOpen, ArrowLeftRight, Shield, AlertTriangle, Mail, Lock, User } from 'lucide-react';
+import { Library, BookOpen, ArrowLeftRight, Shield, AlertTriangle, Lock, User } from 'lucide-react';
 
-export function AuthScreen({ onLogin, onRegister }) {
-  const [tab, setTab] = useState('login');
-  const [username, setUsername] = useState('');
+export function AuthScreen({ onLogin, externalError = '' }) {
+  const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
-  const [name, setName] = useState('');
-  const [regUsername, setRegUsername] = useState('');
-  const [regEmail, setRegEmail] = useState('');
-  const [regPassword, setRegPassword] = useState('');
-  const [regRole] = useState('admin');
   const [error, setError] = useState('');
+  const [submitting, setSubmitting] = useState(false);
 
-  const handleLoginSubmit = (e) => {
+  const handleLoginSubmit = async (e) => {
     e.preventDefault();
     setError('');
-    const result = onLogin(username.trim(), password);
-    if (!result.ok) setError(result.error);
-  };
-
-  const handleRegisterSubmit = (e) => {
-    e.preventDefault();
-    setError('');
-    const cleanUsername = regUsername.trim().toLowerCase().replace(/\s+/g, '');
-    if (!name.trim() || !cleanUsername || regPassword.length < 3) {
-      setError('Preencha nome completo, nome de usuário e senha com pelo menos 3 caracteres.');
-      return;
+    setSubmitting(true);
+    try {
+      const result = await onLogin(identifier.trim(), password);
+      if (!result.ok) setError(result.error);
+    } finally {
+      setSubmitting(false);
     }
-    const result = onRegister({
-      name: name.trim(),
-      username: cleanUsername,
-      email: regEmail.trim().toLowerCase(),
-      password: regPassword,
-      role: regRole,
-    });
-    if (!result.ok) setError(result.error);
   };
+
+  const displayError = error || externalError;
 
   return (
     <div className="min-h-screen bg-[#F8FAFC] flex flex-col lg:flex-row">
@@ -73,170 +57,72 @@ export function AuthScreen({ onLogin, onRegister }) {
           </div>
           <div className="bg-white/10 backdrop-blur-md border border-white/15 rounded-xl p-4">
             <Shield className="w-5 h-5 text-amber-200 mb-2" />
-            <p className="text-sm font-semibold">Controle Total</p>
-            <p className="text-xs text-indigo-100/90 mt-0.5">Administrador e Usuários</p>
+            <p className="text-sm font-semibold">Acesso Seguro</p>
+            <p className="text-xs text-indigo-100/90 mt-0.5">Autenticação Firebase</p>
           </div>
         </div>
       </div>
 
-      {/* Lado Direito - Abas Entrar / Criar Conta */}
+      {/* Lado Direito - Somente Login de Administradores */}
       <div className="lg:w-1/2 flex items-center justify-center p-6 sm:p-10 lg:p-14">
         <div className="w-full max-w-md bg-white rounded-2xl border border-[#E2E8F0] shadow-xl shadow-slate-200/50 p-7 sm:p-8">
-          <div className="flex bg-slate-100 p-1 rounded-xl mb-6">
-            <button
-              type="button"
-              onClick={() => {
-                setTab('login');
-                setError('');
-              }}
-              className={`flex-1 py-2 text-sm font-semibold rounded-lg transition-all ${
-                tab === 'login'
-                  ? 'bg-white text-slate-900 shadow-sm'
-                  : 'text-slate-500 hover:text-slate-700'
-              }`}
-            >
-              Entrar
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setTab('register');
-                setError('');
-              }}
-              className={`flex-1 py-2 text-sm font-semibold rounded-lg transition-all ${
-                tab === 'register'
-                  ? 'bg-white text-slate-900 shadow-sm'
-                  : 'text-slate-500 hover:text-slate-700'
-              }`}
-            >
-              Criar Conta
-            </button>
+          <div className="mb-6">
+            <h2 className="text-xl font-extrabold text-slate-900">Entrar no BiblioFlow</h2>
+            <p className="text-xs text-slate-500 mt-1">
+              Acesso exclusivo para Administradores autorizados.
+            </p>
           </div>
 
-          {error && (
+          {displayError && (
             <div className="mb-4 p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-medium flex items-center gap-2">
               <AlertTriangle className="w-4 h-4 shrink-0" />
-              <span>{error}</span>
+              <span>{displayError}</span>
             </div>
           )}
 
-          {tab === 'login' ? (
-            <form onSubmit={handleLoginSubmit} className="space-y-4">
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1.5">Usuário</label>
-                <div className="relative">
-                  <User className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-                  <input
-                    type="text"
-                    required
-                    autoComplete="username"
-                    value={username}
-                    onChange={(e) => setUsername(e.target.value)}
-                    placeholder="Digite seu usuário (ex: admin)"
-                    className="w-full pl-10 pr-3.5 py-2.5 text-sm rounded-xl border border-[#E2E8F0] focus:outline-none focus:ring-2 focus:ring-[#6366F1]/25 focus:border-[#6366F1]"
-                  />
-                </div>
+          <form onSubmit={handleLoginSubmit} className="space-y-4">
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                Usuário ou E-mail
+              </label>
+              <div className="relative">
+                <User className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  required
+                  autoComplete="username"
+                  value={identifier}
+                  onChange={(e) => setIdentifier(e.target.value)}
+                  placeholder="Digite seu usuário ou e-mail"
+                  className="w-full pl-10 pr-3.5 py-2.5 text-sm rounded-xl border border-[#E2E8F0] focus:outline-none focus:ring-2 focus:ring-[#6366F1]/25 focus:border-[#6366F1]"
+                />
               </div>
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1.5">Senha</label>
-                <div className="relative">
-                  <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-                  <input
-                    type="password"
-                    required
-                    autoComplete="current-password"
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    placeholder="••••••"
-                    className="w-full pl-10 pr-3.5 py-2.5 text-sm rounded-xl border border-[#E2E8F0] focus:outline-none focus:ring-2 focus:ring-[#6366F1]/25 focus:border-[#6366F1]"
-                  />
-                </div>
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1.5">Senha</label>
+              <div className="relative">
+                <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                <input
+                  type="password"
+                  required
+                  autoComplete="current-password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="••••••••"
+                  className="w-full pl-10 pr-3.5 py-2.5 text-sm rounded-xl border border-[#E2E8F0] focus:outline-none focus:ring-2 focus:ring-[#6366F1]/25 focus:border-[#6366F1]"
+                />
               </div>
-              <button
-                type="submit"
-                className="w-full py-2.5 px-4 bg-[#6366F1] hover:bg-indigo-600 text-white font-semibold text-sm rounded-xl shadow-md shadow-indigo-500/20 transition-all"
-              >
-                Acessar Biblioteca
-              </button>
-            </form>
-          ) : (
-            <form onSubmit={handleRegisterSubmit} className="space-y-4">
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                  Nome Completo
-                </label>
-                <div className="relative">
-                  <User className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-                  <input
-                    type="text"
-                    required
-                    value={name}
-                    onChange={(e) => setName(e.target.value)}
-                    placeholder="Ex: Mariana Costa"
-                    className="w-full pl-10 pr-3.5 py-2.5 text-sm rounded-xl border border-[#E2E8F0] focus:outline-none focus:ring-2 focus:ring-[#6366F1]/25 focus:border-[#6366F1]"
-                  />
-                </div>
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                  Usuário (para login)
-                </label>
-                <div className="relative">
-                  <User className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-                  <input
-                    type="text"
-                    required
-                    value={regUsername}
-                    onChange={(e) => setRegUsername(e.target.value.replace(/\s+/g, ''))}
-                    placeholder="Ex: mariana.costa"
-                    className="w-full pl-10 pr-3.5 py-2.5 text-sm rounded-xl border border-[#E2E8F0] focus:outline-none focus:ring-2 focus:ring-[#6366F1]/25 focus:border-[#6366F1]"
-                  />
-                </div>
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                  E-mail <span className="text-slate-400 font-normal">(opcional)</span>
-                </label>
-                <div className="relative">
-                  <Mail className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-                  <input
-                    type="email"
-                    value={regEmail}
-                    onChange={(e) => setRegEmail(e.target.value)}
-                    placeholder="mariana@exemplo.com"
-                    className="w-full pl-10 pr-3.5 py-2.5 text-sm rounded-xl border border-[#E2E8F0] focus:outline-none focus:ring-2 focus:ring-[#6366F1]/25 focus:border-[#6366F1]"
-                  />
-                </div>
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1.5">Senha</label>
-                <div className="relative">
-                  <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-                  <input
-                    type="password"
-                    required
-                    minLength={3}
-                    value={regPassword}
-                    onChange={(e) => setRegPassword(e.target.value)}
-                    placeholder="Mínimo 3 caracteres"
-                    className="w-full pl-10 pr-3.5 py-2.5 text-sm rounded-xl border border-[#E2E8F0] focus:outline-none focus:ring-2 focus:ring-[#6366F1]/25 focus:border-[#6366F1]"
-                  />
-                </div>
-              </div>
-              <p className="text-xs text-slate-500 bg-indigo-50/70 border border-indigo-100 rounded-xl px-3.5 py-2.5">
-                Contas criadas aqui recebem perfil de <strong>Administrador</strong> para gerenciar o acervo, empréstimos e cadastro de usuários.
-              </p>
-              <button
-                type="submit"
-                className="w-full py-2.5 px-4 bg-[#6366F1] hover:bg-indigo-600 text-white font-semibold text-sm rounded-xl shadow-md shadow-indigo-500/20 transition-all"
-              >
-                Criar Conta de Administrador
-              </button>
-            </form>
-          )}
+            </div>
+            <button
+              type="submit"
+              disabled={submitting}
+              className="w-full py-2.5 px-4 bg-[#6366F1] hover:bg-indigo-600 disabled:opacity-60 text-white font-semibold text-sm rounded-xl shadow-md shadow-indigo-500/20 transition-all"
+            >
+              {submitting ? 'Verificando acesso...' : 'Acessar Biblioteca'}
+            </button>
+          </form>
         </div>
       </div>
     </div>
   );
 }
-

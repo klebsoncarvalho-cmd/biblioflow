@@ -1,7 +1,16 @@
 import React from 'react';
 import { AlertTriangle } from 'lucide-react';
 
-export function ConfirmModal({ isOpen, title, description, confirmLabel, tone = 'danger', onConfirm, onCancel }) {
+export function ConfirmModal({
+  isOpen,
+  title,
+  description,
+  confirmLabel,
+  tone = 'danger',
+  loading = false,
+  onConfirm,
+  onCancel,
+}) {
   if (!isOpen) return null;
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-sm p-4">
@@ -22,23 +31,24 @@ export function ConfirmModal({ isOpen, title, description, confirmLabel, tone = 
         <div className="flex items-center justify-end gap-2.5 mt-6">
           <button
             onClick={onCancel}
-            className="px-4 py-2 text-sm font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl transition-colors"
+            disabled={loading}
+            className="px-4 py-2 text-sm font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl transition-colors disabled:opacity-50"
           >
             Cancelar
           </button>
           <button
             onClick={onConfirm}
-            className={`px-4 py-2 text-sm font-semibold text-white rounded-xl transition-colors shadow-sm ${
+            disabled={loading}
+            className={`px-4 py-2 text-sm font-semibold text-white rounded-xl transition-colors shadow-sm disabled:opacity-50 ${
               tone === 'danger'
                 ? 'bg-[#EF4444] hover:bg-rose-600'
                 : 'bg-[#6366F1] hover:bg-indigo-600'
             }`}
           >
-            {confirmLabel || 'Confirmar'}
+            {loading ? 'Processando...' : confirmLabel || 'Confirmar'}
           </button>
         </div>
       </div>
     </div>
   );
 }
-

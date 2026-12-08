@@ -146,7 +146,6 @@ export function BookModal({ isOpen, initialBook, onClose, onSave }) {
             </div>
           )}
 
-          {/* Título e Subtítulo */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1.5">
@@ -175,7 +174,6 @@ export function BookModal({ isOpen, initialBook, onClose, onSave }) {
             </div>
           </div>
 
-          {/* Lista dinâmica de Autores */}
           <div className="bg-slate-50/80 p-4 rounded-xl border border-[#E2E8F0]">
             <div className="flex items-center justify-between mb-2.5">
               <label className="text-xs font-semibold text-slate-700">
@@ -215,7 +213,6 @@ export function BookModal({ isOpen, initialBook, onClose, onSave }) {
             </div>
           </div>
 
-          {/* Imprenta: Edição, Cidade, Editora, Ano */}
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1.5">Edição</label>
@@ -262,7 +259,6 @@ export function BookModal({ isOpen, initialBook, onClose, onSave }) {
             </div>
           </div>
 
-          {/* ISBN e Localização Padrão */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1.5">
@@ -290,7 +286,6 @@ export function BookModal({ isOpen, initialBook, onClose, onSave }) {
             </div>
           </div>
 
-          {/* Resumo */}
           <div>
             <label className="block text-xs font-semibold text-slate-700 mb-1.5">Resumo</label>
             <textarea
@@ -302,7 +297,6 @@ export function BookModal({ isOpen, initialBook, onClose, onSave }) {
             />
           </div>
 
-          {/* Lista dinâmica de Palavras-chave (campos individuais) */}
           <div className="bg-cyan-50/40 p-4 rounded-xl border border-cyan-100">
             <div className="flex items-center justify-between mb-2.5">
               <label className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
@@ -361,4 +355,3 @@ export function BookModal({ isOpen, initialBook, onClose, onSave }) {
     </div>
   );
 }
-

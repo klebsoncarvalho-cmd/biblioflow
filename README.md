@@ -1,45 +1,17 @@
 # BiblioFlow — Gestão de Acervo Bibliográfico e Controle de Empréstimos
 
-Aplicação web modular em **React + Vite + Tailwind CSS + Lucide React**, com persistência desacoplada via `localStorage` (`src/services/storageService.js`) pronta para migração para Supabase/PostgreSQL.
+Aplicação web em **React + Vite + Tailwind CSS + Firebase Authentication + Cloud Firestore**, pronta para publicação no GitHub Pages.
 
-## Como executar localmente
+## Configuração local
+
+1. Copie `.env.example` para `.env.local` e preencha as credenciais do seu projeto Firebase.
+2. Instale as dependências e rode o projeto:
 
 ```bash
 npm install
 npm run dev
 ```
 
-## Conta Inicial Cadastrada
+## Segurança e Regras do Firestore
 
-- **Administrador**: usuário `admin` | senha `123`
-
-## Estrutura de Pastas
-
-```text
-biblioflow/
-├── index.html
-├── package.json
-├── vite.config.js
-├── tailwind.config.js
-├── postcss.config.js
-└── src/
-    ├── main.jsx
-    ├── index.css
-    ├── App.jsx
-    ├── constants/uiConstants.js
-    ├── data/seedData.js
-    ├── services/storageService.js
-    ├── utils/formatters.js
-    └── components/
-        ├── AuthScreen.jsx
-        ├── BookDetailView.jsx
-        ├── BookModal.jsx
-        ├── CatalogView.jsx
-        ├── ConfirmModal.jsx
-        ├── CopyModal.jsx
-        ├── DashboardView.jsx
-        ├── LoanModal.jsx
-        ├── LoansView.jsx
-        ├── ToastContainer.jsx
-        └── UsersView.jsx
-```
+Publique o arquivo `firestore.rules` no seu projeto Firebase. Apenas usuários autenticados no Firebase Authentication que possuam o documento `admins/{uid}` com `active: true` têm acesso ao sistema.

@@ -3,7 +3,6 @@ import { Plus, Search, X, LayoutGrid, List, BookOpen, MapPin, Eye } from 'lucide
 import { matchesMultiTermSearch } from '../utils/formatters';
 
 export function CatalogView({
-  currentUser,
   books,
   copies,
   searchQuery,
@@ -11,7 +10,6 @@ export function CatalogView({
   onSelectBook,
   onOpenNewBook,
 }) {
-  const isStaff = currentUser.role === 'admin';
   const [viewMode, setViewMode] = useState('grid');
   const [availabilityFilter, setAvailabilityFilter] = useState('all');
 
@@ -48,18 +46,15 @@ export function CatalogView({
             Pesquise por título, autor, ISBN, palavra-chave ou localização física.
           </p>
         </div>
-        {isStaff && (
-          <button
-            onClick={onOpenNewBook}
-            className="inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-semibold text-white bg-[#6366F1] hover:bg-indigo-600 rounded-xl shadow-sm shadow-indigo-500/20 transition-colors"
-          >
-            <Plus className="w-4 h-4" />
-            Novo Título
-          </button>
-        )}
+        <button
+          onClick={onOpenNewBook}
+          className="inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-semibold text-white bg-[#6366F1] hover:bg-indigo-600 rounded-xl shadow-sm shadow-indigo-500/20 transition-colors"
+        >
+          <Plus className="w-4 h-4" />
+          Novo Título
+        </button>
       </div>
 
-      {/* Barra de Busca e Controles */}
       <div className="bg-white rounded-2xl border border-[#E2E8F0] p-4 flex flex-col md:flex-row items-stretch md:items-center gap-3 shadow-sm">
         <div className="relative flex-1">
           <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
@@ -119,7 +114,6 @@ export function CatalogView({
         </div>
       </div>
 
-      {/* Resultados */}
       {filteredBooks.length === 0 ? (
         <div className="bg-white rounded-2xl border border-[#E2E8F0] p-12 text-center">
           <div className="w-14 h-14 rounded-2xl bg-slate-100 text-slate-400 flex items-center justify-center mx-auto mb-3">
@@ -170,7 +164,7 @@ export function CatalogView({
                   )}
 
                   <p className="text-xs font-semibold text-slate-700 mt-2">
-                    {book.authors.join(' • ')}
+                    {(book.authors || []).join(' • ')}
                   </p>
 
                   <p className="text-xs text-slate-500 mt-2.5 line-clamp-2 leading-relaxed">
@@ -178,7 +172,7 @@ export function CatalogView({
                   </p>
 
                   <div className="flex flex-wrap gap-1.5 mt-3.5">
-                    {book.keywords.slice(0, 3).map((kw, i) => (
+                    {(book.keywords || []).slice(0, 3).map((kw, i) => (
                       <span
                         key={i}
                         onClick={(e) => {
@@ -232,7 +226,7 @@ export function CatalogView({
                       <td className="py-3.5 px-5">
                         <p className="font-bold text-slate-900">{book.title}</p>
                         <p className="text-xs text-slate-500">
-                          {book.authors.join(', ')} • {book.publisher} ({book.year})
+                          {(book.authors || []).join(', ')} • {book.publisher} ({book.year})
                         </p>
                       </td>
                       <td className="py-3.5 px-4 font-mono text-xs text-slate-600 whitespace-nowrap">
@@ -267,4 +261,3 @@ export function CatalogView({
     </div>
   );
 }
-

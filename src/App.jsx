@@ -1,14 +1,44 @@
-import React, { useState, useMemo, useCallback, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import {
-  BookOpen, LayoutDashboard, Library, ArrowLeftRight, Users,
-  LogOut, Menu, X, ChevronLeft, ChevronRight, RefreshCw,
+  BookOpen,
+  LayoutDashboard,
+  Library,
+  ArrowLeftRight,
+  Users,
+  LogOut,
+  Menu,
+  X,
+  ChevronLeft,
+  ChevronRight,
+  Database,
+  RefreshCw,
 } from 'lucide-react';
-import { storageService } from './services/storageService';
-import { generateId, toISODate, formatDateBR, getOverdueDays, normalizeText } from './utils/formatters';
-import { ROLE_LABELS, ROLE_STYLES } from './constants/uiConstants';
+import {
+  subscribeAuthAdmin,
+  signInAdmin,
+  createAdminAccount,
+  logoutAdmin,
+} from './services/authService';
+import {
+  subscribeAllCollections,
+  saveBook,
+  deleteBookWithCopies,
+  saveCopy,
+  deleteCopy,
+  createLoanTransaction,
+  returnLoanTransaction,
+  saveReader,
+  toggleReaderActive,
+  deleteReader,
+  updateAdminDoc,
+  toggleAdminActive,
+  deleteAdminDoc,
+} from './services/firestoreService';
+import { generateId, formatDateBR, getOverdueDays } from './utils/formatters';
 import { ToastContainer } from './components/ToastContainer';
 import { ConfirmModal } from './components/ConfirmModal';
 import { AuthScreen } from './components/AuthScreen';
+import { MigrationModal } from './components/MigrationModal';
 import { BookModal } from './components/BookModal';
 import { CopyModal } from './components/CopyModal';
 import { LoanModal } from './components/LoanModal';
@@ -19,39 +49,34 @@ import { LoansView } from './components/LoansView';
 import { UsersView } from './components/UsersView';
 
 export default function App() {
-  const [data, setData] = useState(() => storageService.init());
-  const [currentUserId, setCurrentUserId] = useState(() => storageService.getSession());
+  const [authLoading, setAuthLoading] = useState(true);
+  const [currentAdmin, setCurrentAdmin] = useState(null);
+  const [authError, setAuthError] = useState('');
+
+  const [books, setBooks] = useState([]);
+  const [copies, setCopies] = useState([]);
+  const [loans, setLoans] = useState([]);
+  const [readers, setReaders] = useState([]);
+  const [admins, setAdmins] = useState([]);
+
   const [activePage, setActivePage] = useState('dashboard');
   const [selectedBookId, setSelectedBookId] = useState(null);
   const [catalogSearch, setCatalogSearch] = useState('');
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [toasts, setToasts] = useState([]);
-  const [syncStatus, setSyncStatus] = useState('connecting');
 
-  // Sincronização em tempo real com Firebase Firestore
-  useEffect(() => {
-    const unsubscribe = storageService.subscribeAll(
-      (partial) => {
-        setData((prev) => ({ ...prev, ...partial }));
-      },
-      (status) => {
-        setSyncStatus(status);
-      }
-    );
-    return () => unsubscribe();
-  }, []);
-
-  // Modais
   const [bookModal, setBookModal] = useState({ open: false, book: null });
   const [copyModal, setCopyModal] = useState({ open: false, book: null, copy: null });
   const [loanModal, setLoanModal] = useState({ open: false, copyId: null });
+  const [migrationOpen, setMigrationOpen] = useState(false);
   const [confirmState, setConfirmState] = useState({
     open: false,
     title: '',
     description: '',
     confirmLabel: '',
     tone: 'danger',
+    loading: false,
     onConfirm: null,
   });
 
@@ -60,101 +85,91 @@ export default function App() {
     setToasts((prev) => [...prev, { id, type, title, message }]);
     setTimeout(() => {
       setToasts((prev) => prev.filter((t) => t.id !== id));
-    }, 4000);
+    }, 4500);
   }, []);
 
   const dismissToast = useCallback((id) => {
     setToasts((prev) => prev.filter((t) => t.id !== id));
   }, []);
 
-  const currentUser = useMemo(
-    () => data.users.find((u) => u.id === currentUserId && u.active) || null,
-    [data.users, currentUserId]
-  );
+  // 1. Observa Firebase Auth e valida documento admins/{uid} com active == true
+  useEffect(() => {
+    const unsubAuth = subscribeAuthAdmin({
+      onAdminReady: (admin) => {
+        setAuthError('');
+        setCurrentAdmin(admin);
+        setAuthLoading(false);
+      },
+      onSignedOut: () => {
+        setCurrentAdmin(null);
+        setBooks([]);
+        setCopies([]);
+        setLoans([]);
+        setReaders([]);
+        setAdmins([]);
+        setSelectedBookId(null);
+        setActivePage('dashboard');
+        setAuthLoading(false);
+      },
+      onDenied: (message) => {
+        setCurrentAdmin(null);
+        setAuthError(message);
+        setAuthLoading(false);
+      },
+    });
+    return () => unsubAuth();
+  }, []);
 
-  // Autenticação por usuário e senha
-  const handleLogin = (usernameInput, password) => {
-    const normalizedUser = normalizeText(usernameInput);
-    const found = data.users.find(
-      (u) => u.username && normalizeText(u.username) === normalizedUser
-    );
-    if (!found) {
-      return { ok: false, error: 'Usuário ou senha inválidos.' };
+  // 2. Inicia consultas Firestore somente após login confirmado e encerra ao sair
+  useEffect(() => {
+    if (!currentAdmin) return undefined;
+
+    const unsubAll = subscribeAllCollections({
+      onBooks: setBooks,
+      onCopies: setCopies,
+      onLoans: setLoans,
+      onReaders: setReaders,
+      onAdmins: setAdmins,
+      onError: () => {
+        addToast('error', 'Erro ao sincronizar', 'Verifique sua conexão e as regras do Firestore.');
+      },
+    });
+
+    return () => unsubAll();
+  }, [currentAdmin, addToast]);
+
+  const handleLogin = async (identifier, password) => {
+    setAuthError('');
+    const result = await signInAdmin(identifier, password);
+    if (result.ok) {
+      addToast('success', `Bem-vindo(a), ${result.admin.name}!`, 'Acesso autorizado.');
     }
-    if (found.role !== 'admin') {
-      return {
-        ok: false,
-        error: 'Contas do tipo Usuário são atendidas pelo Administrador e não possuem acesso por login.',
-      };
-    }
-    if (found.password !== password) {
-      return { ok: false, error: 'Usuário ou senha inválidos.' };
-    }
-    if (!found.active) {
-      return { ok: false, error: 'Esta conta foi desativada pelo administrador.' };
-    }
-    setCurrentUserId(found.id);
-    storageService.setSession(found.id);
-    setActivePage('dashboard');
-    addToast('success', `Bem-vindo(a), ${found.name}!`, `Perfil: ${ROLE_LABELS[found.role]}`);
-    return { ok: true };
+    return result;
   };
 
-  const handleRegister = ({ name, username, email, password, role }) => {
-    const exists = data.users.some(
-      (u) => normalizeText(u.username) === normalizeText(username)
-    );
-    if (exists) {
-      return { ok: false, error: 'Este nome de usuário já está em uso.' };
-    }
-    const newUser = {
-      id: generateId('usr'),
-      name,
-      username,
-      email,
-      password,
-      role,
-      active: true,
-      createdAt: toISODate(new Date()),
-    };
-    const nextUsers = [...data.users, newUser];
-    storageService.saveUsers(nextUsers);
-    setData((prev) => ({ ...prev, users: nextUsers }));
-    setCurrentUserId(newUser.id);
-    storageService.setSession(newUser.id);
-    setActivePage('dashboard');
-    addToast('success', 'Conta criada com sucesso!', `Olá, ${newUser.name}.`);
-    return { ok: true };
-  };
-
-  const handleLogout = () => {
-    setCurrentUserId(null);
-    storageService.setSession(null);
-    setSelectedBookId(null);
-    setActivePage('dashboard');
+  const handleLogout = async () => {
+    await logoutAdmin();
     addToast('info', 'Sessão encerrada', 'Você saiu do BiblioFlow.');
   };
 
-  // CRUD Obras
-  const handleSaveBook = (bookObj) => {
-    const exists = data.books.some((b) => b.id === bookObj.id);
-    const nextBooks = exists
-      ? data.books.map((b) => (b.id === bookObj.id ? bookObj : b))
-      : [bookObj, ...data.books];
-    storageService.saveBooks(nextBooks);
-    setData((prev) => ({ ...prev, books: nextBooks }));
-    setBookModal({ open: false, book: null });
-    addToast(
-      'success',
-      exists ? 'Obra atualizada!' : 'Obra cadastrada!',
-      `"${bookObj.title}" salva no acervo.`
-    );
+  // ---------- OBRAS ----------
+  const handleSaveBook = async (bookObj) => {
+    const exists = books.some((b) => b.id === bookObj.id);
+    try {
+      await saveBook(bookObj);
+      setBookModal({ open: false, book: null });
+      addToast(
+        'success',
+        exists ? 'Obra atualizada!' : 'Obra cadastrada!',
+        `"${bookObj.title}" salva no Firestore.`
+      );
+    } catch (err) {
+      addToast('error', 'Erro ao salvar obra', err?.message || 'Tente novamente.');
+    }
   };
 
   const handleRequestDeleteBook = (book) => {
-    const hasActiveLoan = data.loans.some(
-      (l) => l.bookId === book.id && l.status === 'active'
-    );
+    const hasActiveLoan = loans.some((l) => l.bookId === book.id && l.status === 'active');
     if (hasActiveLoan) {
       addToast(
         'error',
@@ -169,34 +184,37 @@ export default function App() {
       description: `A obra "${book.title}" e todos os seus exemplares vinculados serão removidos permanentemente.`,
       confirmLabel: 'Excluir Obra',
       tone: 'danger',
-      onConfirm: () => {
-        const nextBooks = data.books.filter((b) => b.id !== book.id);
-        const nextCopies = data.copies.filter((c) => c.bookId !== book.id);
-        storageService.saveBooks(nextBooks);
-        storageService.saveCopies(nextCopies);
-        setData((prev) => ({ ...prev, books: nextBooks, copies: nextCopies }));
-        setSelectedBookId(null);
-        setActivePage('catalog');
-        setConfirmState((s) => ({ ...s, open: false }));
-        addToast('success', 'Obra removida', `"${book.title}" foi excluída do catálogo.`);
+      loading: false,
+      onConfirm: async () => {
+        setConfirmState((s) => ({ ...s, loading: true }));
+        try {
+          await deleteBookWithCopies(book.id);
+          setSelectedBookId(null);
+          setActivePage('catalog');
+          setConfirmState((s) => ({ ...s, open: false, loading: false }));
+          addToast('success', 'Obra removida', `"${book.title}" e seus exemplares foram excluídos.`);
+        } catch (err) {
+          setConfirmState((s) => ({ ...s, open: false, loading: false }));
+          addToast('error', 'Erro ao excluir obra', err?.message || 'Tente novamente.');
+        }
       },
     });
   };
 
-  // CRUD Exemplares
-  const handleSaveCopy = (copyObj) => {
-    const exists = data.copies.some((c) => c.id === copyObj.id);
-    const nextCopies = exists
-      ? data.copies.map((c) => (c.id === copyObj.id ? copyObj : c))
-      : [...data.copies, copyObj];
-    storageService.saveCopies(nextCopies);
-    setData((prev) => ({ ...prev, copies: nextCopies }));
-    setCopyModal({ open: false, book: null, copy: null });
-    addToast(
-      'success',
-      exists ? 'Exemplar atualizado!' : 'Exemplar adicionado!',
-      `Tombamento ${copyObj.code} salvo com sucesso.`
-    );
+  // ---------- EXEMPLARES ----------
+  const handleSaveCopy = async (copyObj) => {
+    const exists = copies.some((c) => c.id === copyObj.id);
+    try {
+      await saveCopy(copyObj);
+      setCopyModal({ open: false, book: null, copy: null });
+      addToast(
+        'success',
+        exists ? 'Exemplar atualizado!' : 'Exemplar adicionado!',
+        `Tombamento ${copyObj.code} salvo com sucesso.`
+      );
+    } catch (err) {
+      addToast('error', 'Erro ao salvar exemplar', err?.message || 'Tente novamente.');
+    }
   };
 
   const handleRequestDeleteCopy = (copy) => {
@@ -206,102 +224,120 @@ export default function App() {
       description: `O exemplar ${copy.code} será removido permanentemente do acervo.`,
       confirmLabel: 'Excluir Exemplar',
       tone: 'danger',
-      onConfirm: () => {
-        const nextCopies = data.copies.filter((c) => c.id !== copy.id);
-        storageService.saveCopies(nextCopies);
-        setData((prev) => ({ ...prev, copies: nextCopies }));
-        setConfirmState((s) => ({ ...s, open: false }));
-        addToast('success', 'Exemplar excluído', `Tombamento ${copy.code} removido.`);
+      loading: false,
+      onConfirm: async () => {
+        setConfirmState((s) => ({ ...s, loading: true }));
+        try {
+          await deleteCopy(copy.id);
+          setConfirmState((s) => ({ ...s, open: false, loading: false }));
+          addToast('success', 'Exemplar excluído', `Tombamento ${copy.code} removido.`);
+        } catch (err) {
+          setConfirmState((s) => ({ ...s, open: false, loading: false }));
+          addToast('error', 'Erro ao excluir exemplar', err?.message || 'Tente novamente.');
+        }
       },
     });
   };
 
-  // Empréstimos e Devoluções
-  const handleCreateLoan = ({ copyId, bookId, userId, loanDate, dueDate }) => {
-    const newLoan = {
-      id: generateId('ln'),
-      copyId,
-      bookId,
-      userId,
-      loanDate,
-      dueDate,
-      returnDate: null,
-      status: 'active',
-    };
-    const nextLoans = [newLoan, ...data.loans];
-    const nextCopies = data.copies.map((c) =>
-      c.id === copyId ? { ...c, status: 'Emprestado' } : c
-    );
-    storageService.saveLoans(nextLoans);
-    storageService.saveCopies(nextCopies);
-    setData((prev) => ({ ...prev, loans: nextLoans, copies: nextCopies }));
+  // ---------- EMPRÉSTIMOS E DEVOLUÇÕES (runTransaction) ----------
+  const handleCreateLoan = async ({ copyId, bookId, userId, loanDate, dueDate }) => {
+    await createLoanTransaction({ copyId, bookId, userId, loanDate, dueDate });
     setLoanModal({ open: false, copyId: null });
-
-    const cp = data.copies.find((c) => c.id === copyId);
-    const usr = data.users.find((u) => u.id === userId);
+    const cp = copies.find((c) => c.id === copyId);
+    const rdr = readers.find((r) => r.id === userId);
     addToast(
       'success',
       'Empréstimo registrado!',
-      `${cp?.code} emprestado para ${usr?.name} até ${formatDateBR(dueDate)}.`
+      `${cp?.code || ''} emprestado para ${rdr?.name || 'Usuário'} até ${formatDateBR(dueDate)}.`
     );
   };
 
-  const handleReturnLoan = (loanId) => {
-    const loan = data.loans.find((l) => l.id === loanId);
-    if (!loan || loan.status === 'returned') return;
-    const todayISO = toISODate(new Date());
+  const handleReturnLoan = async (loanId) => {
+    try {
+      const result = await returnLoanTransaction(loanId);
+      const cp = copies.find((c) => c.id === result.copyId);
+      addToast(
+        'success',
+        'Devolução registrada!',
+        `Exemplar ${cp?.code || ''} voltou ao status Disponível.`
+      );
+    } catch (err) {
+      addToast('error', 'Erro na devolução', err?.message || 'Tente novamente.');
+    }
+  };
 
-    const nextLoans = data.loans.map((l) =>
-      l.id === loanId ? { ...l, status: 'returned', returnDate: todayISO } : l
-    );
-    const nextCopies = data.copies.map((c) =>
-      c.id === loan.copyId ? { ...c, status: 'Disponível' } : c
-    );
-    storageService.saveLoans(nextLoans);
-    storageService.saveCopies(nextCopies);
-    setData((prev) => ({ ...prev, loans: nextLoans, copies: nextCopies }));
+  // ---------- LEITORES E ADMINISTRADORES ----------
+  const handleCreateAdmin = async (payload) => {
+    const res = await createAdminAccount(payload);
+    if (res.ok) {
+      addToast('success', 'Administrador criado!', `${res.admin.name} já pode fazer login.`);
+    }
+    return res;
+  };
 
-    const cp = data.copies.find((c) => c.id === loan.copyId);
+  const handleUpdateAdmin = async (uid, payload) => {
+    await updateAdminDoc(uid, payload);
+    addToast('success', 'Administrador atualizado!', payload.name);
+  };
+
+  const handleToggleAdminActive = async (uid, nextActive) => {
+    try {
+      await toggleAdminActive(uid, nextActive);
+      addToast(
+        nextActive ? 'success' : 'warning',
+        nextActive ? 'Administrador reativado' : 'Administrador desativado'
+      );
+    } catch (err) {
+      addToast('error', 'Erro ao alterar status', err?.message || 'Tente novamente.');
+    }
+  };
+
+  const handleDeleteAdmin = (entry) => {
+    setConfirmState({
+      open: true,
+      title: 'Excluir administrador?',
+      description: `A permissão de "${entry.name}" será removida do Firestore (o acesso será bloqueado imediatamente).`,
+      confirmLabel: 'Excluir Administrador',
+      tone: 'danger',
+      loading: false,
+      onConfirm: async () => {
+        setConfirmState((s) => ({ ...s, loading: true }));
+        try {
+          await deleteAdminDoc(entry.id);
+          setConfirmState((s) => ({ ...s, open: false, loading: false }));
+          addToast('success', 'Administrador removido', entry.name);
+        } catch (err) {
+          setConfirmState((s) => ({ ...s, open: false, loading: false }));
+          addToast('error', 'Erro ao excluir', err?.message || 'Tente novamente.');
+        }
+      },
+    });
+  };
+
+  const handleSaveReader = async (readerObj) => {
+    const exists = Boolean(readerObj.id);
+    await saveReader(readerObj);
     addToast(
       'success',
-      'Devolução registrada!',
-      `Exemplar ${cp?.code} voltou ao status Disponível.`
+      exists ? 'Usuário atualizado!' : 'Usuário cadastrado!',
+      readerObj.name
     );
   };
 
-  // Usuários
-  const handleSaveUser = (userObj) => {
-    const exists = data.users.some((u) => u.id === userObj.id);
-    const nextUsers = exists
-      ? data.users.map((u) => (u.id === userObj.id ? userObj : u))
-      : [...data.users, userObj];
-    storageService.saveUsers(nextUsers);
-    setData((prev) => ({ ...prev, users: nextUsers }));
-    addToast(
-      'success',
-      exists ? 'Usuário atualizado!' : 'Usuário criado!',
-      `${userObj.name} (${ROLE_LABELS[userObj.role]}).`
-    );
+  const handleToggleReaderActive = async (readerId, nextActive) => {
+    try {
+      await toggleReaderActive(readerId, nextActive);
+      addToast(
+        nextActive ? 'success' : 'warning',
+        nextActive ? 'Usuário reativado' : 'Usuário desativado'
+      );
+    } catch (err) {
+      addToast('error', 'Erro ao alterar status', err?.message || 'Tente novamente.');
+    }
   };
 
-  const handleToggleUserActive = (userId) => {
-    const nextUsers = data.users.map((u) =>
-      u.id === userId ? { ...u, active: !u.active } : u
-    );
-    storageService.saveUsers(nextUsers);
-    setData((prev) => ({ ...prev, users: nextUsers }));
-    const target = nextUsers.find((u) => u.id === userId);
-    addToast(
-      target.active ? 'success' : 'warning',
-      target.active ? 'Usuário reativado' : 'Usuário desativado',
-      target.name
-    );
-  };
-
-  const handleRequestDeleteUser = (user) => {
-    const hasActiveLoan = data.loans.some(
-      (l) => l.userId === user.id && l.status === 'active'
-    );
+  const handleDeleteReader = (entry) => {
+    const hasActiveLoan = loans.some((l) => l.userId === entry.id && l.status === 'active');
     if (hasActiveLoan) {
       addToast(
         'error',
@@ -313,33 +349,20 @@ export default function App() {
     setConfirmState({
       open: true,
       title: 'Excluir usuário?',
-      description: `O cadastro de "${user.name}" será removido permanentemente do sistema.`,
+      description: `O cadastro de "${entry.name}" será removido permanentemente do sistema.`,
       confirmLabel: 'Excluir Usuário',
       tone: 'danger',
-      onConfirm: () => {
-        const nextUsers = data.users.filter((u) => u.id !== user.id);
-        storageService.saveUsers(nextUsers);
-        setData((prev) => ({ ...prev, users: nextUsers }));
-        setConfirmState((s) => ({ ...s, open: false }));
-        addToast('success', 'Usuário excluído', `"${user.name}" foi removido.`);
-      },
-    });
-  };
-
-  const handleResetDemo = () => {
-    setConfirmState({
-      open: true,
-      title: 'Zerar banco de dados?',
-      description:
-        'Isso apagará todos os títulos, exemplares, empréstimos e usuários cadastrados, mantendo apenas o Administrador inicial.',
-      confirmLabel: 'Zerar Banco',
-      tone: 'danger',
-      onConfirm: () => {
-        const fresh = storageService.resetAll();
-        setData(fresh);
-        setSelectedBookId(null);
-        setConfirmState((s) => ({ ...s, open: false }));
-        addToast('info', 'Banco zerado', 'Todos os registros foram limpos.');
+      loading: false,
+      onConfirm: async () => {
+        setConfirmState((s) => ({ ...s, loading: true }));
+        try {
+          await deleteReader(entry.id);
+          setConfirmState((s) => ({ ...s, open: false, loading: false }));
+          addToast('success', 'Usuário excluído', `"${entry.name}" foi removido.`);
+        } catch (err) {
+          setConfirmState((s) => ({ ...s, open: false, loading: false }));
+          addToast('error', 'Erro ao excluir', err?.message || 'Tente novamente.');
+        }
       },
     });
   };
@@ -362,21 +385,27 @@ export default function App() {
     setActivePage('catalog');
   };
 
-  // Se não autenticado, exibe tela Split-Screen
-  if (!currentUser) {
+  if (authLoading) {
+    return (
+      <div className="min-h-screen bg-[#F8FAFC] flex flex-col items-center justify-center gap-3 text-slate-500">
+        <RefreshCw className="w-6 h-6 animate-spin text-[#6366F1]" />
+        <p className="text-sm font-medium">Verificando sessão...</p>
+      </div>
+    );
+  }
+
+  if (!currentAdmin) {
     return (
       <>
-        <AuthScreen onLogin={handleLogin} onRegister={handleRegister} />
+        <AuthScreen onLogin={handleLogin} externalError={authError} />
         <ToastContainer toasts={toasts} onDismiss={dismissToast} />
       </>
     );
   }
 
-  const overdueCount = data.loans.filter((l) => {
-    if (l.status !== 'active') return false;
-    if (currentUser.role !== 'admin' && l.userId !== currentUser.id) return false;
-    return getOverdueDays(l.dueDate) > 0;
-  }).length;
+  const overdueCount = loans.filter(
+    (l) => l.status === 'active' && getOverdueDays(l.dueDate) > 0
+  ).length;
 
   const navItems = [
     { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
@@ -387,16 +416,13 @@ export default function App() {
       icon: ArrowLeftRight,
       badge: overdueCount > 0 ? overdueCount : null,
     },
-    ...(currentUser.role === 'admin'
-      ? [{ id: 'users', label: 'Usuários', icon: Users }]
-      : []),
+    { id: 'users', label: 'Usuários', icon: Users },
   ];
 
-  const selectedBook = data.books.find((b) => b.id === selectedBookId) || null;
+  const selectedBook = books.find((b) => b.id === selectedBookId) || null;
 
   return (
     <div className="min-h-screen bg-[#F8FAFC] text-slate-900 flex">
-      {/* Backdrop Mobile */}
       {mobileMenuOpen && (
         <div
           onClick={() => setMobileMenuOpen(false)}
@@ -404,13 +430,11 @@ export default function App() {
         />
       )}
 
-      {/* Sidebar Retrátil */}
       <aside
         className={`fixed lg:sticky top-0 left-0 z-40 h-screen bg-white border-r border-[#E2E8F0] flex flex-col transition-all duration-200 ${
           sidebarCollapsed ? 'lg:w-20' : 'lg:w-64'
         } ${mobileMenuOpen ? 'translate-x-0 w-64' : '-translate-x-full lg:translate-x-0'}`}
       >
-        {/* Logo */}
         <div className="h-16 px-4 border-b border-[#E2E8F0] flex items-center justify-between">
           <div className="flex items-center gap-2.5 overflow-hidden">
             <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-[#6366F1] to-cyan-500 text-white flex items-center justify-center shadow-sm shrink-0">
@@ -444,7 +468,6 @@ export default function App() {
           </button>
         </div>
 
-        {/* Navegação */}
         <nav className="flex-1 p-3 space-y-1 overflow-y-auto">
           {navItems.map((item) => {
             const Icon = item.icon;
@@ -474,45 +497,25 @@ export default function App() {
           })}
         </nav>
 
-        {/* Rodapé do Sidebar */}
         <div className="p-3 border-t border-[#E2E8F0] space-y-2">
-          {!sidebarCollapsed && (
-            <div className="flex items-center gap-2 px-3 py-1.5 text-[11px] font-semibold text-slate-500">
-              <span
-                className={`w-2 h-2 rounded-full ${
-                  syncStatus === 'online'
-                    ? 'bg-emerald-500'
-                    : syncStatus === 'error'
-                    ? 'bg-rose-500'
-                    : 'bg-amber-400 animate-pulse'
-                }`}
-              />
-              {syncStatus === 'online'
-                ? 'Nuvem conectada'
-                : syncStatus === 'error'
-                ? 'Modo offline (cache local)'
-                : 'Conectando à nuvem...'}
-            </div>
-          )}
-          {!sidebarCollapsed && (
-            <button
-              onClick={handleResetDemo}
-              className="w-full flex items-center gap-2 px-3 py-2 text-xs font-semibold text-slate-500 hover:text-slate-800 hover:bg-slate-100 rounded-xl transition-colors"
-            >
-              <RefreshCw className="w-3.5 h-3.5" />
-              Zerar Banco de Dados
-            </button>
-          )}
+          <button
+            onClick={() => setMigrationOpen(true)}
+            title="Migrar dados antigos"
+            className={`w-full flex items-center ${
+              sidebarCollapsed ? 'justify-center px-2' : 'gap-2 px-3'
+            } py-2 text-xs font-semibold text-indigo-700 bg-indigo-50/70 hover:bg-indigo-100/80 rounded-xl transition-colors`}
+          >
+            <Database className="w-3.5 h-3.5 shrink-0" />
+            {!sidebarCollapsed && <span>Migrar dados antigos</span>}
+          </button>
           <div className="flex items-center gap-2.5 p-2 rounded-xl bg-slate-50 border border-[#E2E8F0]">
             <div className="w-8 h-8 rounded-lg bg-[#6366F1] text-white font-bold text-xs flex items-center justify-center shrink-0">
-              {currentUser.name.slice(0, 2).toUpperCase()}
+              {currentAdmin.name.slice(0, 2).toUpperCase()}
             </div>
             {!sidebarCollapsed && (
               <div className="flex-1 min-w-0">
-                <p className="text-xs font-bold text-slate-800 truncate">{currentUser.name}</p>
-                <p className="text-[11px] text-slate-500 truncate">
-                  {ROLE_LABELS[currentUser.role]}
-                </p>
+                <p className="text-xs font-bold text-slate-800 truncate">{currentAdmin.name}</p>
+                <p className="text-[11px] text-slate-500 truncate">Administrador</p>
               </div>
             )}
             <button
@@ -526,9 +529,7 @@ export default function App() {
         </div>
       </aside>
 
-      {/* Conteúdo Principal */}
       <div className="flex-1 flex flex-col min-w-0">
-        {/* Topbar Mobile */}
         <header className="lg:hidden sticky top-0 z-20 h-14 bg-white/90 backdrop-blur-md border-b border-[#E2E8F0] px-4 flex items-center justify-between">
           <button
             onClick={() => setMobileMenuOpen(true)}
@@ -541,33 +542,29 @@ export default function App() {
             <Library className="w-4 h-4 text-[#6366F1]" />
             BiblioFlow
           </div>
-          <span
-            className={`text-[11px] font-bold px-2 py-0.5 rounded-full border ${ROLE_STYLES[currentUser.role]}`}
-          >
-            {ROLE_LABELS[currentUser.role]}
+          <span className="text-[11px] font-bold px-2 py-0.5 rounded-full border bg-indigo-50 text-indigo-700 border-indigo-200">
+            Administrador
           </span>
         </header>
 
         <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-7xl w-full mx-auto">
           {activePage === 'dashboard' && (
             <DashboardView
-              currentUser={currentUser}
-              books={data.books}
-              copies={data.copies}
-              loans={data.loans}
-              users={data.users}
+              currentAdmin={currentAdmin}
+              books={books}
+              copies={copies}
+              loans={loans}
+              readers={readers}
               onReturnLoan={handleReturnLoan}
               onNavigate={navigateTo}
-              onOpenNewLoan={(copyId) => setLoanModal({ open: true, copyId })}
               onSelectBook={handleSelectBook}
             />
           )}
 
           {activePage === 'catalog' && (
             <CatalogView
-              currentUser={currentUser}
-              books={data.books}
-              copies={data.copies}
+              books={books}
+              copies={copies}
               searchQuery={catalogSearch}
               setSearchQuery={setCatalogSearch}
               onSelectBook={handleSelectBook}
@@ -577,11 +574,10 @@ export default function App() {
 
           {activePage === 'book-detail' && selectedBook && (
             <BookDetailView
-              currentUser={currentUser}
               book={selectedBook}
-              copies={data.copies}
-              loans={data.loans}
-              users={data.users}
+              copies={copies}
+              loans={loans}
+              readers={readers}
               onBack={() => navigateTo('catalog')}
               onEditBook={(bk) => setBookModal({ open: true, book: bk })}
               onDeleteBook={handleRequestDeleteBook}
@@ -596,30 +592,33 @@ export default function App() {
 
           {activePage === 'loans' && (
             <LoansView
-              currentUser={currentUser}
-              books={data.books}
-              copies={data.copies}
-              loans={data.loans}
-              users={data.users}
+              books={books}
+              copies={copies}
+              loans={loans}
+              readers={readers}
               onOpenNewLoan={(copyId) => setLoanModal({ open: true, copyId })}
               onReturnLoan={handleReturnLoan}
               onSelectBook={handleSelectBook}
             />
           )}
 
-          {activePage === 'users' && currentUser.role === 'admin' && (
+          {activePage === 'users' && (
             <UsersView
-              currentUser={currentUser}
-              users={data.users}
-              onSaveUser={handleSaveUser}
-              onToggleActive={handleToggleUserActive}
-              onDeleteUser={handleRequestDeleteUser}
+              currentAdmin={currentAdmin}
+              admins={admins}
+              readers={readers}
+              onCreateAdmin={handleCreateAdmin}
+              onUpdateAdmin={handleUpdateAdmin}
+              onToggleAdminActive={handleToggleAdminActive}
+              onDeleteAdmin={handleDeleteAdmin}
+              onSaveReader={handleSaveReader}
+              onToggleReaderActive={handleToggleReaderActive}
+              onDeleteReader={handleDeleteReader}
             />
           )}
         </main>
       </div>
 
-      {/* Modais */}
       <BookModal
         isOpen={bookModal.open}
         initialBook={bookModal.book}
@@ -631,7 +630,7 @@ export default function App() {
         isOpen={copyModal.open}
         book={copyModal.book}
         initialCopy={copyModal.copy}
-        existingCopies={data.copies}
+        existingCopies={copies}
         onClose={() => setCopyModal({ open: false, book: null, copy: null })}
         onSave={handleSaveCopy}
       />
@@ -639,11 +638,19 @@ export default function App() {
       <LoanModal
         isOpen={loanModal.open}
         preselectedCopyId={loanModal.copyId}
-        books={data.books}
-        copies={data.copies}
-        users={data.users}
+        books={books}
+        copies={copies}
+        readers={readers}
         onClose={() => setLoanModal({ open: false, copyId: null })}
         onCreateLoan={handleCreateLoan}
+      />
+
+      <MigrationModal
+        isOpen={migrationOpen}
+        onClose={() => setMigrationOpen(false)}
+        onMigrationDone={() =>
+          addToast('success', 'Migração concluída!', 'Backup baixado e dados migrados com sucesso.')
+        }
       />
 
       <ConfirmModal
@@ -652,6 +659,7 @@ export default function App() {
         description={confirmState.description}
         confirmLabel={confirmState.confirmLabel}
         tone={confirmState.tone}
+        loading={confirmState.loading}
         onConfirm={confirmState.onConfirm}
         onCancel={() => setConfirmState((s) => ({ ...s, open: false }))}
       />

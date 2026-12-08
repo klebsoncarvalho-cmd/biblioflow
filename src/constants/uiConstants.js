@@ -9,12 +9,12 @@ export const COVER_GRADIENTS = [
 
 export const ROLE_LABELS = {
   admin: 'Administrador',
-  user: 'Usuário',
+  reader: 'Usuário',
 };
 
 export const ROLE_STYLES = {
   admin: 'bg-indigo-50 text-indigo-700 border-indigo-200',
-  user: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+  reader: 'bg-emerald-50 text-emerald-700 border-emerald-200',
 };
 
 export const COPY_STATUS_STYLES = {
@@ -22,6 +22,3 @@ export const COPY_STATUS_STYLES = {
   Emprestado: 'bg-amber-50 text-amber-700 border-amber-200',
   'Em Manutenção': 'bg-slate-100 text-slate-600 border-slate-200',
 };
-
-
-

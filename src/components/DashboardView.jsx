@@ -1,29 +1,26 @@
 import React, { useMemo } from 'react';
-import { BookOpen, BookCopy, ArrowLeftRight, AlertTriangle, Clock, CheckCircle2, RotateCcw } from 'lucide-react';
+import {
+  BookOpen,
+  BookCopy,
+  ArrowLeftRight,
+  AlertTriangle,
+  Clock,
+  CheckCircle2,
+  RotateCcw,
+} from 'lucide-react';
 import { getOverdueDays, isDueToday, formatDateBR } from '../utils/formatters';
 
 export function DashboardView({
-  currentUser,
+  currentAdmin,
   books,
   copies,
   loans,
-  users,
+  readers,
   onReturnLoan,
   onNavigate,
-  onOpenNewLoan,
   onSelectBook,
 }) {
-  const isStaff = currentUser.role === 'admin';
-
-  const visibleLoans = useMemo(
-    () => (isStaff ? loans : loans.filter((l) => l.userId === currentUser.id)),
-    [loans, isStaff, currentUser]
-  );
-
-  const activeLoans = useMemo(
-    () => visibleLoans.filter((l) => l.status === 'active'),
-    [visibleLoans]
-  );
+  const activeLoans = useMemo(() => loans.filter((l) => l.status === 'active'), [loans]);
 
   const overdueLoans = useMemo(
     () => activeLoans.filter((l) => getOverdueDays(l.dueDate) > 0),
@@ -63,7 +60,7 @@ export function DashboardView({
       ring: 'border-emerald-100',
     },
     {
-      label: isStaff ? 'Empréstimos Ativos' : 'Meus Empréstimos',
+      label: 'Empréstimos Ativos',
       value: activeLoans.length,
       sub: 'Em circulação',
       icon: ArrowLeftRight,
@@ -84,17 +81,15 @@ export function DashboardView({
 
   return (
     <div className="space-y-6">
-      {/* Cabeçalho */}
       <div>
         <h1 className="text-2xl font-extrabold text-slate-900 tracking-tight">
-          Olá, {currentUser.name.split(' ')[0]}
+          Olá, {currentAdmin.name.split(' ')[0]}
         </h1>
         <p className="text-sm text-slate-500 mt-0.5">
           Visão geral em tempo real do acervo e da circulação da biblioteca.
         </p>
       </div>
 
-      {/* Cards de Métricas */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
         {metrics.map((m) => {
           const Icon = m.icon;
@@ -110,7 +105,9 @@ export function DashboardView({
                   </p>
                   <p className="text-3xl font-extrabold text-slate-900 mt-2">{m.value}</p>
                 </div>
-                <div className={`w-11 h-11 rounded-xl ${m.bg} ${m.text} border ${m.ring} flex items-center justify-center`}>
+                <div
+                  className={`w-11 h-11 rounded-xl ${m.bg} ${m.text} border ${m.ring} flex items-center justify-center`}
+                >
                   <Icon className="w-5 h-5" />
                 </div>
               </div>
@@ -120,7 +117,6 @@ export function DashboardView({
         })}
       </div>
 
-      {/* Painel Inferior: Devoluções Pendentes/Atrasadas + Destaques do Acervo */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <div className="lg:col-span-2 bg-white rounded-2xl border border-[#E2E8F0] shadow-sm overflow-hidden">
           <div className="px-6 py-4 border-b border-[#E2E8F0] flex items-center justify-between">
@@ -162,7 +158,7 @@ export function DashboardView({
               urgentLoans.map((loan) => {
                 const book = books.find((b) => b.id === loan.bookId);
                 const copy = copies.find((c) => c.id === loan.copyId);
-                const borrower = users.find((u) => u.id === loan.userId);
+                const borrower = readers.find((r) => r.id === loan.userId);
                 const overdue = getOverdueDays(loan.dueDate);
 
                 return (
@@ -198,15 +194,13 @@ export function DashboardView({
                       </p>
                     </div>
 
-                    {isStaff && (
-                      <button
-                        onClick={() => onReturnLoan(loan.id)}
-                        className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-[#10B981] hover:bg-emerald-600 rounded-xl shadow-sm transition-colors shrink-0"
-                      >
-                        <RotateCcw className="w-3.5 h-3.5" />
-                        Registrar Devolução
-                      </button>
-                    )}
+                    <button
+                      onClick={() => onReturnLoan(loan.id)}
+                      className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-[#10B981] hover:bg-emerald-600 rounded-xl shadow-sm transition-colors shrink-0"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" />
+                      Registrar Devolução
+                    </button>
                   </div>
                 );
               })
@@ -214,7 +208,6 @@ export function DashboardView({
           </div>
         </div>
 
-        {/* Obras Recentes */}
         <div className="bg-white rounded-2xl border border-[#E2E8F0] shadow-sm overflow-hidden">
           <div className="px-5 py-4 border-b border-[#E2E8F0] flex items-center justify-between">
             <h2 className="text-sm font-bold text-slate-900">Acervo em Destaque</h2>
@@ -238,37 +231,37 @@ export function DashboardView({
               </div>
             ) : (
               books.slice(0, 4).map((book) => {
-              const bookCopies = copies.filter((c) => c.bookId === book.id);
-              const avail = bookCopies.filter((c) => c.status === 'Disponível').length;
-              return (
-                <button
-                  key={book.id}
-                  onClick={() => onSelectBook(book.id)}
-                  className="w-full p-4 flex items-center gap-3.5 hover:bg-slate-50 text-left transition-colors"
-                >
-                  <div
-                    className={`w-10 h-12 rounded-lg bg-gradient-to-br ${book.coverGradient} flex items-center justify-center text-white font-bold text-xs shadow-sm shrink-0`}
+                const bookCopies = copies.filter((c) => c.bookId === book.id);
+                const avail = bookCopies.filter((c) => c.status === 'Disponível').length;
+                return (
+                  <button
+                    key={book.id}
+                    onClick={() => onSelectBook(book.id)}
+                    className="w-full p-4 flex items-center gap-3.5 hover:bg-slate-50 text-left transition-colors"
                   >
-                    {book.title.slice(0, 2).toUpperCase()}
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <p className="text-sm font-bold text-slate-900 truncate">{book.title}</p>
-                    <p className="text-xs text-slate-500 truncate">{book.authors.join(', ')}</p>
-                    <div className="flex items-center gap-2 mt-1">
-                      <span
-                        className={`text-[11px] font-semibold px-2 py-0.5 rounded-full ${
-                          avail > 0
-                            ? 'bg-emerald-50 text-[#10B981]'
-                            : 'bg-amber-50 text-[#F59E0B]'
-                        }`}
-                      >
-                        {avail}/{bookCopies.length} disp.
-                      </span>
+                    <div
+                      className={`w-10 h-12 rounded-lg bg-gradient-to-br ${book.coverGradient} flex items-center justify-center text-white font-bold text-xs shadow-sm shrink-0`}
+                    >
+                      {book.title.slice(0, 2).toUpperCase()}
                     </div>
-                  </div>
-                </button>
-              );
-            })
+                    <div className="flex-1 min-w-0">
+                      <p className="text-sm font-bold text-slate-900 truncate">{book.title}</p>
+                      <p className="text-xs text-slate-500 truncate">{book.authors.join(', ')}</p>
+                      <div className="flex items-center gap-2 mt-1">
+                        <span
+                          className={`text-[11px] font-semibold px-2 py-0.5 rounded-full ${
+                            avail > 0
+                              ? 'bg-emerald-50 text-[#10B981]'
+                              : 'bg-amber-50 text-[#F59E0B]'
+                          }`}
+                        >
+                          {avail}/{bookCopies.length} disp.
+                        </span>
+                      </div>
+                    </div>
+                  </button>
+                );
+              })
             )}
           </div>
         </div>
@@ -276,4 +269,3 @@ export function DashboardView({
     </div>
   );
 }
-

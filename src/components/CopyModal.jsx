@@ -180,4 +180,3 @@ export function CopyModal({ isOpen, book, initialCopy, existingCopies, onClose, 
     </div>
   );
 }
-

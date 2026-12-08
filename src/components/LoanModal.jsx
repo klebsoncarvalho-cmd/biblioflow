@@ -1,14 +1,13 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { ArrowLeftRight, X, AlertTriangle } from 'lucide-react';
 import { toISODate, addDays } from '../utils/formatters';
-import { ROLE_LABELS } from '../constants/uiConstants';
 
-export function LoanModal({ isOpen, preselectedCopyId, books, copies, users, onClose, onCreateLoan }) {
+export function LoanModal({ isOpen, preselectedCopyId, books, copies, readers, onClose, onCreateLoan }) {
   const availableCopies = useMemo(
     () => copies.filter((c) => c.status === 'Disponível'),
     [copies]
   );
-  const activeUsers = useMemo(() => users.filter((u) => u.active), [users]);
+  const activeReaders = useMemo(() => readers.filter((r) => r.active !== false), [readers]);
 
   const [copyId, setCopyId] = useState('');
   const [userId, setUserId] = useState('');
@@ -16,6 +15,7 @@ export function LoanModal({ isOpen, preselectedCopyId, books, copies, users, onC
   const [dueDate, setDueDate] = useState(addDays(new Date(), 14));
   const [presetDays, setPresetDays] = useState(14);
   const [error, setError] = useState('');
+  const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
     if (isOpen) {
@@ -25,10 +25,9 @@ export function LoanModal({ isOpen, preselectedCopyId, books, copies, users, onC
       setPresetDays(14);
       setDueDate(addDays(todayISO, 14));
       setCopyId(preselectedCopyId || availableCopies[0]?.id || '');
-      const defaultReader = activeUsers.find((u) => u.role === 'user') || activeUsers[0];
-      setUserId(defaultReader?.id || '');
+      setUserId(activeReaders[0]?.id || '');
     }
-  }, [isOpen, preselectedCopyId, availableCopies, activeUsers]);
+  }, [isOpen, preselectedCopyId, availableCopies, activeReaders]);
 
   if (!isOpen) return null;
 
@@ -44,14 +43,15 @@ export function LoanModal({ isOpen, preselectedCopyId, books, copies, users, onC
     }
   };
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
+    setError('');
     if (!copyId) {
       setError('Selecione um exemplar disponível.');
       return;
     }
     if (!userId) {
-      setError('Selecione o usuário/leitor responsável.');
+      setError('Selecione um usuário cadastrado.');
       return;
     }
     if (!loanDate || !dueDate || dueDate < loanDate) {
@@ -59,13 +59,24 @@ export function LoanModal({ isOpen, preselectedCopyId, books, copies, users, onC
       return;
     }
     const chosenCopy = copies.find((c) => c.id === copyId);
-    onCreateLoan({
-      copyId,
-      bookId: chosenCopy.bookId,
-      userId,
-      loanDate,
-      dueDate,
-    });
+    if (!chosenCopy) {
+      setError('Exemplar não encontrado.');
+      return;
+    }
+    setSubmitting(true);
+    try {
+      await onCreateLoan({
+        copyId,
+        bookId: chosenCopy.bookId,
+        userId,
+        loanDate,
+        dueDate,
+      });
+    } catch (err) {
+      setError(err?.message || 'Não foi possível registrar o empréstimo.');
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -101,6 +112,10 @@ export function LoanModal({ isOpen, preselectedCopyId, books, copies, users, onC
             <div className="p-4 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-sm">
               Não há exemplares com status <strong>Disponível</strong> no momento.
             </div>
+          ) : activeReaders.length === 0 ? (
+            <div className="p-4 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-sm">
+              Cadastre pelo menos um <strong>Usuário</strong> ativo na tela de Usuários antes de registrar um empréstimo.
+            </div>
           ) : (
             <>
               <div>
@@ -117,7 +132,11 @@ export function LoanModal({ isOpen, preselectedCopyId, books, copies, users, onC
                     return (
                       <option key={cp.id} value={cp.id}>
                         {cp.code} — {bk?.title || 'Obra'}
-                        {cp.copyNumber ? ` (Ex. ${cp.copyNumber}${cp.volume ? ` • ${cp.volume}` : ''})` : cp.volume ? ` (${cp.volume})` : ''}
+                        {cp.copyNumber
+                          ? ` (Ex. ${cp.copyNumber}${cp.volume ? ` • ${cp.volume}` : ''})`
+                          : cp.volume
+                          ? ` (${cp.volume})`
+                          : ''}
                       </option>
                     );
                   })}
@@ -133,9 +152,10 @@ export function LoanModal({ isOpen, preselectedCopyId, books, copies, users, onC
                   onChange={(e) => setUserId(e.target.value)}
                   className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-[#E2E8F0] bg-white focus:outline-none focus:ring-2 focus:ring-[#6366F1]/25 focus:border-[#6366F1]"
                 >
-                  {activeUsers.map((u) => (
-                    <option key={u.id} value={u.id}>
-                      {u.name} ({ROLE_LABELS[u.role] || 'Usuário'}{u.email ? ` — ${u.email}` : ''})
+                  {activeReaders.map((r) => (
+                    <option key={r.id} value={r.id}>
+                      {r.name}
+                      {r.email ? ` — ${r.email}` : ''}
                     </option>
                   ))}
                 </select>
@@ -209,10 +229,10 @@ export function LoanModal({ isOpen, preselectedCopyId, books, copies, users, onC
             </button>
             <button
               type="submit"
-              disabled={availableCopies.length === 0}
+              disabled={availableCopies.length === 0 || activeReaders.length === 0 || submitting}
               className="px-5 py-2 text-sm font-semibold text-white bg-[#6366F1] hover:bg-indigo-600 disabled:opacity-50 rounded-xl shadow-sm transition-colors"
             >
-              Confirmar Empréstimo
+              {submitting ? 'Registrando...' : 'Confirmar Empréstimo'}
             </button>
           </div>
         </form>
@@ -220,4 +240,3 @@ export function LoanModal({ isOpen, preselectedCopyId, books, copies, users, onC
     </div>
   );
 }
-

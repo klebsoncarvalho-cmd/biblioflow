@@ -1,5 +1,3 @@
-// 2. UTILITÁRIOS DE DATA, ISBN E FORMATAÇÃO
-// ============================================================================
 export function toISODate(date) {
   const d = new Date(date);
   const year = d.getFullYear();
@@ -16,7 +14,7 @@ export function addDays(baseDate, days) {
 
 export function formatDateBR(isoDate) {
   if (!isoDate) return '—';
-  const parts = isoDate.split('T')[0].split('-');
+  const parts = String(isoDate).split('T')[0].split('-');
   if (parts.length !== 3) return isoDate;
   return `${parts[2]}/${parts[1]}/${parts[0]}`;
 }
@@ -38,17 +36,15 @@ export function isDueToday(dueDateStr) {
 }
 
 export function formatISBN(raw) {
-  const digits = raw.replace(/[^0-9Xx]/g, '').toUpperCase().slice(0, 13);
+  const digits = String(raw || '').replace(/[^0-9Xx]/g, '').toUpperCase().slice(0, 13);
   if (digits.length <= 3) return digits;
   if (digits.length <= 10) {
-    // Formato ISBN-10: X-XXXX-XXXX-X
     const p1 = digits.slice(0, 1);
     const p2 = digits.slice(1, 5);
     const p3 = digits.slice(5, 9);
     const p4 = digits.slice(9, 10);
     return [p1, p2, p3, p4].filter(Boolean).join('-');
   }
-  // Formato ISBN-13: XXX-XX-XXXX-XXX-X
   const p1 = digits.slice(0, 3);
   const p2 = digits.slice(3, 5);
   const p3 = digits.slice(5, 9);
@@ -76,4 +72,3 @@ export function matchesMultiTermSearch(query, fields) {
 export function generateId(prefix) {
   return `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
 }
-
