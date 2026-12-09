@@ -5,6 +5,9 @@ import {
   createUserWithEmailAndPassword,
   signOut,
   onAuthStateChanged,
+  EmailAuthProvider,
+  reauthenticateWithCredential,
+  updatePassword,
 } from 'firebase/auth';
 import { doc, getDoc, setDoc } from 'firebase/firestore';
 import { auth, db, firebaseConfig } from './firebase';
@@ -67,6 +70,8 @@ function mapFirebaseAuthError(code) {
       return 'Já existe uma conta cadastrada com este usuário ou e-mail.';
     case 'auth/weak-password':
       return 'A senha deve conter no mínimo 8 caracteres.';
+    case 'auth/requires-recent-login':
+      return 'Por segurança, saia e entre novamente antes de alterar sua senha.';
     case 'auth/network-request-failed':
       return 'Sem conexão com a internet. Verifique sua rede e tente novamente.';
     default:
@@ -204,6 +209,34 @@ export async function createAdminAccount({ name, username, email, password }) {
     return { ok: false, error: mapFirebaseAuthError(err?.code) };
   } finally {
     await deleteApp(secondaryApp).catch(() => {});
+  }
+}
+
+export async function changeOwnPassword({ currentPassword, newPassword }) {
+  const user = auth.currentUser;
+  if (!user || !user.email) {
+    return { ok: false, error: 'Sessão expirada. Faça login novamente.' };
+  }
+  if (!currentPassword) {
+    return { ok: false, error: 'Informe sua senha atual.' };
+  }
+  if (!newPassword || newPassword.length < 8) {
+    return { ok: false, error: 'A nova senha deve ter no mínimo 8 caracteres.' };
+  }
+  if (newPassword === currentPassword) {
+    return { ok: false, error: 'A nova senha deve ser diferente da senha atual.' };
+  }
+
+  try {
+    const credential = EmailAuthProvider.credential(user.email, currentPassword);
+    await reauthenticateWithCredential(user, credential);
+    await updatePassword(user, newPassword);
+    return { ok: true };
+  } catch (err) {
+    if (err?.code === 'auth/invalid-credential' || err?.code === 'auth/wrong-password') {
+      return { ok: false, error: 'A senha atual informada está incorreta.' };
+    }
+    return { ok: false, error: mapFirebaseAuthError(err?.code) };
   }
 }
 

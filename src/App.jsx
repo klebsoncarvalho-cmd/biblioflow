@@ -12,11 +12,13 @@ import {
   ChevronRight,
   Database,
   RefreshCw,
+  KeyRound,
 } from 'lucide-react';
 import {
   subscribeAuthAdmin,
   signInAdmin,
   createAdminAccount,
+  changeOwnPassword,
   logoutAdmin,
 } from './services/authService';
 import {
@@ -39,6 +41,7 @@ import { ToastContainer } from './components/ToastContainer';
 import { ConfirmModal } from './components/ConfirmModal';
 import { AuthScreen } from './components/AuthScreen';
 import { MigrationModal } from './components/MigrationModal';
+import { ChangePasswordModal } from './components/ChangePasswordModal';
 import { BookModal } from './components/BookModal';
 import { CopyModal } from './components/CopyModal';
 import { LoanModal } from './components/LoanModal';
@@ -70,6 +73,7 @@ export default function App() {
   const [copyModal, setCopyModal] = useState({ open: false, book: null, copy: null });
   const [loanModal, setLoanModal] = useState({ open: false, copyId: null });
   const [migrationOpen, setMigrationOpen] = useState(false);
+  const [changePasswordOpen, setChangePasswordOpen] = useState(false);
   const [confirmState, setConfirmState] = useState({
     open: false,
     title: '',
@@ -150,6 +154,14 @@ export default function App() {
   const handleLogout = async () => {
     await logoutAdmin();
     addToast('info', 'Sessão encerrada', 'Você saiu do BiblioFlow.');
+  };
+
+  const handleChangeOwnPassword = async ({ currentPassword, newPassword }) => {
+    const result = await changeOwnPassword({ currentPassword, newPassword });
+    if (result.ok) {
+      addToast('success', 'Senha alterada!', 'Sua nova senha já está ativa.');
+    }
+    return result;
   };
 
   // ---------- OBRAS ----------
@@ -499,6 +511,16 @@ export default function App() {
 
         <div className="p-3 border-t border-[#E2E8F0] space-y-2">
           <button
+            onClick={() => setChangePasswordOpen(true)}
+            title="Alterar minha senha"
+            className={`w-full flex items-center ${
+              sidebarCollapsed ? 'justify-center px-2' : 'gap-2 px-3'
+            } py-2 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200/80 rounded-xl transition-colors`}
+          >
+            <KeyRound className="w-3.5 h-3.5 shrink-0" />
+            {!sidebarCollapsed && <span>Alterar minha senha</span>}
+          </button>
+          <button
             onClick={() => setMigrationOpen(true)}
             title="Migrar dados antigos"
             className={`w-full flex items-center ${
@@ -643,6 +665,12 @@ export default function App() {
         readers={readers}
         onClose={() => setLoanModal({ open: false, copyId: null })}
         onCreateLoan={handleCreateLoan}
+      />
+
+      <ChangePasswordModal
+        isOpen={changePasswordOpen}
+        onClose={() => setChangePasswordOpen(false)}
+        onSubmit={handleChangeOwnPassword}
       />
 
       <MigrationModal
