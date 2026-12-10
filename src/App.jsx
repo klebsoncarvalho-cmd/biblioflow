@@ -10,7 +10,7 @@ import {
   X,
   ChevronLeft,
   ChevronRight,
-  Database,
+  Download,
   RefreshCw,
   KeyRound,
 } from 'lucide-react';
@@ -36,11 +36,11 @@ import {
   toggleAdminActive,
   deleteAdminDoc,
 } from './services/firestoreService';
+import { exportBackupJson } from './services/backupService';
 import { generateId, formatDateBR, getOverdueDays } from './utils/formatters';
 import { ToastContainer } from './components/ToastContainer';
 import { ConfirmModal } from './components/ConfirmModal';
 import { AuthScreen } from './components/AuthScreen';
-import { MigrationModal } from './components/MigrationModal';
 import { ChangePasswordModal } from './components/ChangePasswordModal';
 import { BookModal } from './components/BookModal';
 import { CopyModal } from './components/CopyModal';
@@ -72,7 +72,6 @@ export default function App() {
   const [bookModal, setBookModal] = useState({ open: false, book: null });
   const [copyModal, setCopyModal] = useState({ open: false, book: null, copy: null });
   const [loanModal, setLoanModal] = useState({ open: false, copyId: null });
-  const [migrationOpen, setMigrationOpen] = useState(false);
   const [changePasswordOpen, setChangePasswordOpen] = useState(false);
   const [confirmState, setConfirmState] = useState({
     open: false,
@@ -162,6 +161,21 @@ export default function App() {
       addToast('success', 'Senha alterada!', 'Sua nova senha já está ativa.');
     }
     return result;
+  };
+
+  const handleExportBackup = () => {
+    try {
+      const { filename } = exportBackupJson({
+        books,
+        copies,
+        loans,
+        readers,
+        exportedBy: currentAdmin?.name || 'Administrador',
+      });
+      addToast('success', 'Backup exportado!', `Arquivo ${filename} baixado com sucesso.`);
+    } catch {
+      addToast('error', 'Erro ao exportar backup', 'Não foi possível gerar o arquivo JSON.');
+    }
   };
 
   // ---------- OBRAS ----------
@@ -521,14 +535,14 @@ export default function App() {
             {!sidebarCollapsed && <span>Alterar minha senha</span>}
           </button>
           <button
-            onClick={() => setMigrationOpen(true)}
-            title="Migrar dados antigos"
+            onClick={handleExportBackup}
+            title="Exportar Backup"
             className={`w-full flex items-center ${
               sidebarCollapsed ? 'justify-center px-2' : 'gap-2 px-3'
             } py-2 text-xs font-semibold text-indigo-700 bg-indigo-50/70 hover:bg-indigo-100/80 rounded-xl transition-colors`}
           >
-            <Database className="w-3.5 h-3.5 shrink-0" />
-            {!sidebarCollapsed && <span>Migrar dados antigos</span>}
+            <Download className="w-3.5 h-3.5 shrink-0" />
+            {!sidebarCollapsed && <span>Exportar Backup</span>}
           </button>
           <div className="flex items-center gap-2.5 p-2 rounded-xl bg-slate-50 border border-[#E2E8F0]">
             <div className="w-8 h-8 rounded-lg bg-[#6366F1] text-white font-bold text-xs flex items-center justify-center shrink-0">
@@ -671,14 +685,6 @@ export default function App() {
         isOpen={changePasswordOpen}
         onClose={() => setChangePasswordOpen(false)}
         onSubmit={handleChangeOwnPassword}
-      />
-
-      <MigrationModal
-        isOpen={migrationOpen}
-        onClose={() => setMigrationOpen(false)}
-        onMigrationDone={() =>
-          addToast('success', 'Migração concluída!', 'Backup baixado e dados migrados com sucesso.')
-        }
       />
 
       <ConfirmModal
